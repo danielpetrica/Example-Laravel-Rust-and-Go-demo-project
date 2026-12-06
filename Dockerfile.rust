@@ -1,0 +1,83 @@
+# syntax=docker/dockerfile:1
+# Laravel Rust — single-binary runtime image.
+#
+# Build context: your application directory (the one with Cargo.toml and package.json).
+#   docker build -f Dockerfile.rust --build-arg APP_BIN=my-app -t app-rust .
+#
+# glibc compatibility, measured on rustc 1.100.1:
+#   The prebuilt Rust standard library that ships with the toolchain references
+#   GLIBC_2.39 (weak symbols), regardless of which distro the *builder* is.
+#   A binary built on bookworm and one built on trixie were byte-identical, and
+#   both warn `weak version 'GLIBC_2.39' not found` on a Debian 12 (glibc 2.36)
+#   runtime. So the runtime base needs glibc >= 2.39: Debian 13 / trixie.
+#   If you need bookworm or scratch, build a static musl binary instead.
+
+ARG NODE_VERSION=24
+ARG RUST_VERSION=1.100
+
+# ---- frontend assets -------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS assets
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+RUN npm run build
+
+# ---- application -----------------------------------------------------------
+# Builder distro does not matter for the glibc requirement (see header);
+# matching it to the runtime keeps tooling and C deps predictable.
+FROM rust:${RUST_VERSION}-slim AS build
+ARG APP_BIN=app
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY build.rs rustfmt.toml ./
+COPY src ./src
+COPY database ./database
+COPY resources ./resources
+RUN cargo build --release --locked
+
+# Binary name: [package].name (or [[bin]].name). Set APP_BIN if it is not "app".
+RUN test -x "/src/target/release/${APP_BIN}" && cp "/src/target/release/${APP_BIN}" /out/app
+
+# Directories the framework reads/writes at runtime.
+# Rust reads resources/views (root view + mail templates) unless you compile
+# them into the binary with laravel::embed!("resources/views") and app.views().
+RUN mkdir -p \
+      /out/storage/app/public \
+      /out/storage/app/private \
+      /out/storage/framework/cache/data \
+      /out/storage/framework/sessions \
+      /out/storage/framework/views \
+      /out/storage/logs \
+    && chown -R 65532:65532 /out/storage
+
+# ---- runtime ---------------------------------------------------------------
+# Debian 13 distroless: glibc 2.41, which satisfies the toolchain's 2.39
+# requirement (verified: no loader warnings, HTTP 200).
+FROM gcr.io/distroless/cc-debian13:latest
+
+WORKDIR /app
+
+# One executable: HTTP server, queue worker, scheduler, console.
+COPY --from=build /out/app /app/app
+# Static assets (or serve them from a CDN and drop this layer).
+COPY --from=assets /src/public /app/public
+# Rust views are runtime files by default; embed them to remove this line.
+COPY --from=build /src/resources/views /app/resources/views
+COPY --from=build /out/storage /app/storage
+
+ENV APP_BASE_PATH=/app \
+    SERVER_HOST=0.0.0.0 \
+    SERVER_PORT=8000
+
+EXPOSE 8000
+
+# distroless/cc ships CA certificates; add zoneinfo if you use named time zones.
+USER 65532:65532
+
+# Role selected by the argument (same binary):
+#   /app/app                      -> web server
+#   /app/app queue:work           -> queue worker
+#   /app/app schedule:work        -> scheduler (cron schedule:run in production)
+#   /app/app migrate --force      -> migrations
+ENTRYPOINT ["/app/app"]

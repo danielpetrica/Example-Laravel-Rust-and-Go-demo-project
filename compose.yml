@@ -1,0 +1,96 @@
+# One image, four roles. The runtime image is built by Dockerfile.go or
+# Dockerfile.rust and referenced by IMAGE; every service uses the same image
+# and only changes what process it starts.
+#
+#   IMAGE=example/app-go:local docker compose --env-file .env up -d
+#
+# Postgres, Redis and object storage are external by design: the containers
+# hold no state, so you can replace the image without losing data.
+
+x-app-env: &app-env
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?set APP_KEY in .env}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  LOG_CHANNEL: stderr
+  # External state: no file-backed sessions, cache or queues.
+  SESSION_DRIVER: cookie
+  CACHE_STORE: database
+  QUEUE_CONNECTION: database
+  DATABASE_URL: postgres://app:${DB_PASSWORD:-secret}@db:5432/app
+  # Point mail at a real transport in production; log keeps the demo quiet.
+  MAIL_MAILER: log
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot role: migrations are compiled into the binary, so the deploy
+  # step is just "start the same image with `migrate --force`".
+  migrate:
+    image: ${IMAGE:?build an image and set IMAGE in .env}
+    command: ["migrate", "--force"]
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  # Role: HTTP server. No shell/curl in scratch or distroless, so the
+  # healthcheck is the orchestrator's or proxy's HTTP probe of /up, not a
+  # container-side command. Traefik/k8s/monitor all do this externally.
+  web:
+    image: ${IMAGE:?}
+    environment: *app-env
+    ports:
+      - "8080:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Role: queue worker. Same image, different argument. On every deploy run
+  # `queue:restart` so workers finish the current job and exit for the new image.
+  worker:
+    image: ${IMAGE:?}
+    command: ["queue:work", "--concurrency=2"]
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Role: scheduler. In production the guide's pattern is one cron line per
+  # host: `* * * * * cd /app && ./app schedule:run`. For a single-container
+  # setup `schedule:work` runs the same evaluation every minute.
+  # On deploy run `./app schedule:interrupt` after replacing the binary: an
+  # in-flight schedule:run would otherwise keep old code until the minute ends
+  # (it uses the shared cache store to signal runs, like queue:restart).
+  scheduler:
+    image: ${IMAGE:?}
+    command: ["schedule:work"]
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  db-data:
