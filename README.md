@@ -10,6 +10,26 @@ laravel new my-app --go      # or --rust
 
 All numbers in `docs/measurements.md` were measured on 2026-12-06 against Laravel Rust 0.2.0 / Laravel Go 0.2.0 (beta), rustc 1.100.1, Go 1.27.4, Node 24.
 
+## Where the application code lives
+
+This repository is the **deployment layer only**. It deliberately contains no application source: the Dockerfiles build whichever Laravel Rust or Laravel Go application directory you point them at, and the Compose file runs the resulting image in four roles.
+
+The measurements and smoke tests in `docs/measurements.md` were produced against the ten reference applications in the companion catalogue repository (link: `{{REPO_URL}}`): five app types (`landing`, `crm`, `booking`, `portal`, `helpdesk`), each implemented twice, under `apps/go/*` and `apps/rust/*`. That is roughly 37k lines of Rust and 45k lines of Go, with 685 tests and 65 Inertia screens.
+
+How they were used here:
+
+- `apps/go/landing` was the build context for `Dockerfile.go`; the resulting image served `/`, `/services`, `/journal`, `/work`, `/about` and `/contact` with HTTP 200 against the app's seeded database.
+- `apps/rust/landing` was the source of the release binary and assets copied into the distroless image; it served `/` with HTTP 200 on distroless Debian 13 with no loader warnings.
+
+To build your own:
+
+```bash
+# context = the application directory (the one with go.mod / Cargo.toml)
+docker build -f Dockerfile.go   -t my-app:local /path/to/your-app
+docker build -f Dockerfile.rust -t my-app:local --build-arg APP_BIN=my-app /path/to/your-app
+```
+
+
 ## The idea
 
 Both compiled runtimes build one self-contained executable. The executable is the application: the HTTP server, the queue worker, the scheduler and the console all live in the same file and are chosen by the first argument.
