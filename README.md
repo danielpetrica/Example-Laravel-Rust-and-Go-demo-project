@@ -85,7 +85,7 @@ The binary is self-contained as *code*, but the framework still reads a few dire
 2. **Go must be `CGO_ENABLED=0`.** The framework's SQLite driver is pure Go, and the
    PostgreSQL (pgx) and MySQL drivers are pure Go too, so a fully static binary is possible.
    Without `CGO_ENABLED=0` you would need a glibc runtime base.
-3. **CA certificates and tzdata.** `scratch` and distroless have no CA bundle. The Gofile
+3. **CA certificates and tzdata.** `scratch` and distroless have no CA bundle. The Go Dockerfile
    copies `/etc/ssl/certs/ca-certificates.crt` from the build stage; if your app uses named
    time zones, copy `/usr/share/zoneinfo` too. Distroless/cc already ships certificates but
    has a minimal zoneinfo.
