@@ -147,4 +147,6 @@ Verified end-to-end: the Go image boots and answers `/up` → 200, and the Rust 
 
 ## License
 
-Choose a license before publishing. The reference implementation this accompanies is source-available under PolyForm Noncommercial 1.0.0; a deployment example is usually best shared under a permissive license. No license is included here on purpose so the owner can decide.
+MIT. Copy the Dockerfiles, the Compose topology and the smoke script into your own projects. See [LICENSE](LICENSE).
+
+The reference applications this example accompanies are source-available under PolyForm Noncommercial 1.0.0. This deployment example is deliberately permissive so it can be reused as boilerplate.
