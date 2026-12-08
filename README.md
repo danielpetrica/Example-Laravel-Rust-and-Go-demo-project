@@ -14,7 +14,7 @@ All numbers in `docs/measurements.md` were measured on 2026-12-06 against Larave
 
 This repository is the **deployment layer only**. It deliberately contains no application source: the Dockerfiles build whichever Laravel Rust or Laravel Go application directory you point them at, and the Compose file runs the resulting image in four roles.
 
-The measurements and smoke tests in `docs/measurements.md` were produced against the ten reference applications in the companion catalogue repository (link: `{{REPO_URL}}`): five app types (`landing`, `crm`, `booking`, `portal`, `helpdesk`), each implemented twice, under `apps/go/*` and `apps/rust/*`. That is roughly 37k lines of Rust and 45k lines of Go, with 685 tests and 65 Inertia screens.
+The measurements and smoke tests in `docs/measurements.md` were produced against the ten reference applications in the companion catalogue repository, which is not public yet: five app types (`landing`, `crm`, `booking`, `portal`, `helpdesk`), each implemented twice, under `apps/go/*` and `apps/rust/*`. That is roughly 37k lines of Rust and 45k lines of Go, with 685 test functions in source and 65 Inertia screens.
 
 How they were used here:
 
